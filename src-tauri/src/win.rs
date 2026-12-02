@@ -42,6 +42,52 @@ pub fn apply(raw: *mut core::ffi::c_void, opacity: f64, click_through: bool) {
     }
 }
 
+/// Тащить окно за курсором, пока зажата кнопка мыши.
+///
+/// Не системный «захват за заголовок» (WM_NCLBUTTONDOWN/HTCAPTION): у него
+/// Windows прилипает окном к краю экрана и разворачивает его на полэкрана.
+/// Здесь окно просто следует за курсором и может уйти за край.
+#[cfg(windows)]
+pub fn drag_follow(raw: *mut core::ffi::c_void) {
+    use windows::Win32::Foundation::{HWND, POINT, RECT};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetCursorPos, GetSystemMetrics, GetWindowRect, SetWindowPos, SM_SWAPBUTTON,
+        SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+    };
+    let h = raw as isize;
+    std::thread::spawn(move || unsafe {
+        let hwnd = HWND(h as _);
+        // GetAsyncKeyState смотрит физическую кнопку: у левшей основная — правая
+        let vk = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+        let mut start = POINT::default();
+        let mut rc = RECT::default();
+        if GetCursorPos(&mut start).is_err() || GetWindowRect(hwnd, &mut rc).is_err() {
+            return;
+        }
+        let mut last = start;
+        loop {
+            if (GetAsyncKeyState(vk.0 as i32) as u16) & 0x8000 == 0 {
+                break;
+            }
+            let mut p = POINT::default();
+            if GetCursorPos(&mut p).is_ok() && (p.x != last.x || p.y != last.y) {
+                last = p;
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    rc.left + p.x - start.x,
+                    rc.top + p.y - start.y,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+            std::thread::sleep(std::time::Duration::from_millis(7));
+        }
+    });
+}
+
 /// Что на самом деле стоит у окна — для самопроверки: (layered, transparent, alpha).
 #[cfg(windows)]
 pub fn probe(raw: *mut core::ffi::c_void) -> (bool, bool, u8) {

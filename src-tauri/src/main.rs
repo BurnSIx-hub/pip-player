@@ -111,6 +111,9 @@ fn main() {
                 .decorations(false)
                 .always_on_top(true)
                 .resizable(true)
+                // без кнопки «развернуть» Windows не разворачивает окно,
+                // если край рамки дотянуть до верха экрана
+                .maximizable(false)
                 .inner_size(640.0, 360.0)
                 .min_inner_size(200.0, 112.0)
                 .visible(false)
@@ -174,7 +177,9 @@ fn pip(app: AppHandle, action: String, arg: Option<Value>) -> Result<Value, Stri
     match action.as_str() {
         "state" => return Ok(state_json(&app)),
         "drag" => {
-            w.start_dragging().map_err(|e| e.to_string())?;
+            // своё перетаскивание: системное прилипает к краям экрана
+            win::drag_follow(w.hwnd().map_err(|e| e.to_string())?.0 as _);
+            return Ok(Value::Null);
         }
         "go" => {
             let raw = arg.get("url").and_then(Value::as_str).unwrap_or("");

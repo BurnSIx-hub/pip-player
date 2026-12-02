@@ -143,6 +143,11 @@ try {
   $r = Rect; $mx = [int](($r.L + $r.R) / 2); $my = [int](($r.T + $r.B) / 2)
   Drag $mx $my ($mx + 60) ($my + 50) -Alt
   $r3 = Rect; Check 'Alt + мышь тащит за середину' (($r3.L - $r.L) -ge 40 -and ($r3.T - $r.T) -ge 30) "сдвиг $($r3.L - $r.L),$($r3.T - $r.T)"
+  # к левому краю экрана: Windows Snap не должен развернуть окно на полэкрана
+  $r = Rect; Drag ($r.L + 15) ($r.T + 14) 0 ($r.T + 14); Start-Sleep -Milliseconds 500
+  $r5 = Rect; $s = "слева $($r5.L), размер $($r5.R-$r5.L)x$($r5.B-$r5.T)"
+  Check 'у края экрана не прилипает' ($r5.L -lt 0 -and ($r5.R - $r5.L) -eq ($r.R - $r.L) -and ($r5.B - $r5.T) -eq ($r.B - $r.T)) $s
+  [void][U]::SetWindowPos($h, [IntPtr]::Zero, $r.L, $r.T, 0, 0, 0x15)
   # размер за правый нижний угол
   # рамка размера слева, справа и снизу — невидимые 8 px снаружи картинки
   $r = Rect; Drag ($r.R - 4) ($r.B - 4) ($r.R - 124) ($r.B - 74)
