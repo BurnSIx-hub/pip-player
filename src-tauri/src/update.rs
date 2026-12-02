@@ -22,8 +22,20 @@ pub fn start(app: AppHandle) {
 
 /// Есть ли новая версия; запоминает её для установки.
 pub async fn check(app: &AppHandle) -> Result<Option<String>, String> {
-    let upd = app
-        .updater()
+    // --update-url <адрес latest.json> — для проверки обновления без выпуска
+    // (в release-сборке Tauri пускает только https)
+    let args: Vec<String> = std::env::args().collect();
+    let custom = args
+        .iter()
+        .position(|a| a == "--update-url")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|u| tauri::Url::parse(u).ok());
+    let mut b = app.updater_builder();
+    if let Some(u) = custom {
+        b = b.endpoints(vec![u]).map_err(|e| e.to_string())?;
+    }
+    let upd = b
+        .build()
         .map_err(|e| e.to_string())?
         .check()
         .await

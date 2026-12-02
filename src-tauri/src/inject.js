@@ -42,7 +42,13 @@
       }
       if (was.opacity !== st.opacity) toast('Непрозрачность ' + Math.round(st.opacity * 100) + '%');
       if (was.crop !== st.crop) toast(st.crop ? 'Только плеер' : 'Вся страница');
-      if (st.update && was.update !== st.update) { show(5000); toast('Вышла версия ' + st.update + ' — кнопка ⬆ на панели'); }
+      // о новой версии — один раз за запуск, а не на каждой странице
+      if (st.update && !st.updateSeen && root) {
+        st.updateSeen = true;
+        show(5000);
+        toast('Вышла версия ' + st.update + ' — кнопка ⬆ на панели');
+        inv('updateSeen').catch(() => {});
+      }
       tick();
       if (typeof window.onPipSync === 'function') window.onPipSync(st);
     },

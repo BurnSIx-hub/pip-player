@@ -50,6 +50,8 @@ struct State {
     path: PathBuf,
     /// Версия, до которой можно обновиться
     update: Option<String>,
+    /// Подсказку о новой версии уже показали
+    update_seen: bool,
 }
 
 type Shared = Mutex<State>;
@@ -75,6 +77,7 @@ fn main() {
                 failed_keys: vec![],
                 path,
                 update: None,
+                update_seen: false,
             }));
             app.manage(update::Pending::default());
 
@@ -196,6 +199,10 @@ fn pip(app: AppHandle, action: String, arg: Option<Value>) -> Result<Value, Stri
         }
         "updateInstall" => {
             update::install(app.clone());
+            return Ok(state_json(&app));
+        }
+        "updateSeen" => {
+            with(&app, |s| s.update_seen = true);
             return Ok(state_json(&app));
         }
         "updateCheck" => {
@@ -321,6 +328,7 @@ fn state_json(app: &AppHandle) -> Value {
             "crop": s.saved.crop,
             "failedKeys": s.failed_keys,
             "update": s.update,
+            "updateSeen": s.update_seen,
             "version": env!("CARGO_PKG_VERSION"),
             "keys": hotkeys::KEYS.iter().map(|k| k.2).collect::<Vec<_>>(),
         })
@@ -335,7 +343,12 @@ fn push(w: &WebviewWindow) {
 
 /// Нашлась (или пропала) новая версия — показать на панели и в трее.
 pub fn set_update(app: &AppHandle, ver: Option<String>) {
-    with(app, |s| s.update = ver.clone());
+    with(app, |s| {
+        if s.update != ver {
+            s.update_seen = false;
+        }
+        s.update = ver.clone();
+    });
     if let Some(item) = app.try_state::<UpdateItem>() {
         let text = match &ver {
             Some(v) => format!("Обновить до версии {v}"),
