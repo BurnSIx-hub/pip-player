@@ -37,11 +37,23 @@ struct Saved {
     crop: bool,
     /// Резать рекламу (кроме YouTube и Twitch)
     adblock: bool,
+    /// Жать «Пропустить» в рекламе YouTube
+    skip_ads: bool,
 }
 
 impl Default for Saved {
     fn default() -> Self {
-        Saved { url: String::new(), x: None, y: None, w: 0, h: 0, opacity: 1.0, crop: true, adblock: true }
+        Saved {
+            url: String::new(),
+            x: None,
+            y: None,
+            w: 0,
+            h: 0,
+            opacity: 1.0,
+            crop: true,
+            adblock: true,
+            skip_ads: true,
+        }
     }
 }
 
@@ -55,6 +67,8 @@ struct State {
     update: Option<String>,
     /// Подсказку о новой версии уже показали
     update_seen: bool,
+    /// Сколько раз нажали «Пропустить» за запуск
+    skipped: u32,
 }
 
 type Shared = Mutex<State>;
@@ -81,6 +95,7 @@ fn main() {
                 path,
                 update: None,
                 update_seen: false,
+                skipped: 0,
             }));
             app.manage(update::Pending::default());
 
@@ -215,6 +230,20 @@ fn pip(app: AppHandle, action: String, arg: Option<Value>) -> Result<Value, Stri
             let on = arg.get("on").and_then(Value::as_bool).unwrap_or(true);
             set_adblock(&app, on);
         }
+        "skipAd" => {
+            if !with(&app, |s| s.saved.skip_ads) {
+                return Err("выключено".into());
+            }
+            let x = arg.get("x").and_then(Value::as_f64).ok_or("нет x")?;
+            let y = arg.get("y").and_then(Value::as_f64).ok_or("нет y")?;
+            adblock::click(&w, x, y)?;
+            with(&app, |s| s.skipped += 1);
+            return Ok(Value::Null);
+        }
+        "skipAds" => {
+            let on = arg.get("on").and_then(Value::as_bool).unwrap_or(true);
+            set_skip_ads(&app, on);
+        }
         "updateInstall" => {
             update::install(app.clone());
             return Ok(state_json(&app));
@@ -329,6 +358,17 @@ fn set_adblock(app: &AppHandle, on: bool) {
     }
 }
 
+fn set_skip_ads(app: &AppHandle, on: bool) {
+    with(app, |s| s.saved.skip_ads = on);
+    save(app);
+    if let Some(item) = app.try_state::<SkipItem>() {
+        let _ = item.0.set_checked(on);
+    }
+    if let Some(w) = main_window(app) {
+        push(&w);
+    }
+}
+
 fn set_click_through(app: &AppHandle, on: bool) {
     with(app, |s| s.click_through = on);
     apply(app);
@@ -361,6 +401,8 @@ fn state_json(app: &AppHandle) -> Value {
             "update": s.update,
             "updateSeen": s.update_seen,
             "adblock": adblock::stats(),
+            "skipAds": s.saved.skip_ads,
+            "skipped": s.skipped,
             "version": env!("CARGO_PKG_VERSION"),
             "keys": hotkeys::KEYS.iter().map(|k| k.2).collect::<Vec<_>>(),
         })
@@ -403,6 +445,7 @@ pub fn say(app: &AppHandle, text: &str) {
 
 struct UpdateItem(MenuItem<tauri::Wry>);
 struct AdblockItem(CheckMenuItem<tauri::Wry>);
+struct SkipItem(CheckMenuItem<tauri::Wry>);
 
 fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(LABEL)
@@ -500,10 +543,12 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     let home = MenuItem::with_id(app, "home", "Выбор сайта", true, None::<&str>)?;
     let ads_on = with(app, |s| s.saved.adblock);
     let ads = CheckMenuItem::with_id(app, "adblock", "Убирать рекламу (кроме YouTube и Twitch)", true, ads_on, None::<&str>)?;
+    let skip_on = with(app, |s| s.saved.skip_ads);
+    let skip = CheckMenuItem::with_id(app, "skipAds", "Пропускать рекламу YouTube", true, skip_on, None::<&str>)?;
     let upd = MenuItem::with_id(app, "update", "Проверить обновления", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&restore, &through, &home, &ads, &sep, &upd, &quit])?;
+    let menu = Menu::with_items(app, &[&restore, &through, &home, &ads, &skip, &sep, &upd, &quit])?;
     let mut b = TrayIconBuilder::with_id("tray")
         .tooltip("PiP Player")
         .menu(&menu)
@@ -526,6 +571,10 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
             "adblock" => {
                 let on = !with(app, |s| s.saved.adblock);
                 set_adblock(app, on);
+            }
+            "skipAds" => {
+                let on = !with(app, |s| s.saved.skip_ads);
+                set_skip_ads(app, on);
             }
             "update" => {
                 restore_control(app);
@@ -553,6 +602,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     app.manage(through);
     app.manage(UpdateItem(upd));
     app.manage(AdblockItem(ads));
+    app.manage(SkipItem(skip));
     Ok(())
 }
 

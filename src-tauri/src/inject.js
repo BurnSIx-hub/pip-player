@@ -394,9 +394,45 @@ html.pip-crop ::-webkit-scrollbar { display: none !important; }
     toastTimer = setTimeout(() => t.classList.remove('on'), 2600);
   }
 
+  // ---------------- пропуск рекламы YouTube ----------------
+  // Рекламу YouTube не режем (решение пользователя), а жмём «Пропустить»,
+  // как только кнопка появится. Нажимает программа через DevTools-протокол
+  // WebView2: для страницы это настоящий щелчок, а системный курсор стоит.
+
+  const SKIP = '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, [id^="skip-button"] button, button[class*="skip-ad" i]';
+  let skipAt = 0;
+  const shown = (el) => {
+    // visibility наследуется — смотрим только у самой кнопки: вырезка
+    // плеера прячет страницу visibility:hidden, а плеер возвращает visible
+    if (getComputedStyle(el).visibility !== 'visible') return false;
+    for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+      const cs = getComputedStyle(e);
+      if (cs.display === 'none' || +cs.opacity < 0.05) return false;
+    }
+    const r = el.getBoundingClientRect();
+    return r.width > 4 && r.height > 4 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
+  };
+  const skipAd = () => {
+    if (st.skipAds === false || Date.now() - skipAt < 1500) return;
+    const player = document.querySelector('#movie_player');
+    if (!player || !player.classList.contains('ad-showing')) return;
+    const btn = [...document.querySelectorAll(SKIP)].find(shown);
+    if (!btn) return;
+    skipAt = Date.now();
+    const r = btn.getBoundingClientRect();
+    const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
+    inv('skipAd', { x, y })
+      .then(() => {
+        st.skipped = (st.skipped || 0) + 1;
+        toast('Реклама пропущена');
+      })
+      .catch(() => btn.click());
+  };
+
   // ---------------- запуск ----------------
 
   if (isHome) return;
+  if (/(^|\.)youtube\.com$/.test(location.hostname)) setInterval(skipAd, 300);
   const boot = () => {
     tick();
     inv('state').then((s) => pip.sync(s)).catch(() => {});

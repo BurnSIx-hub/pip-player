@@ -172,6 +172,31 @@ fn should_block(url: &str, page: &str, kind: &str) -> bool {
     engine.check_network_request(&req).should_block()
 }
 
+/// Щелчок левой кнопкой в точке страницы (CSS-пиксели окна) через
+/// DevTools-протокол WebView2: для страницы он настоящий (`isTrusted`),
+/// системный курсор не двигается. Нужен для «Пропустить» на YouTube —
+/// щелчок из скрипта страницы YouTube может не принять.
+#[cfg(windows)]
+pub fn click(w: &tauri::WebviewWindow, x: f64, y: f64) -> Result<(), String> {
+    // Команды Tauri идут в главном потоке, а with_webview исполняется там же
+    // позже — ждать результата здесь нельзя (взаимная блокировка).
+    w.with_webview(move |pw| unsafe {
+        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2CallDevToolsProtocolMethodCompletedHandler as Done;
+        use windows::core::HSTRING;
+        let Ok(core) = pw.controller().CoreWebView2() else { return };
+        let m = HSTRING::from("Input.dispatchMouseEvent");
+        for (kind, extra) in [
+            ("mouseMoved", ""),
+            ("mousePressed", r#","button":"left","buttons":1,"clickCount":1"#),
+            ("mouseReleased", r#","button":"left","buttons":0,"clickCount":1"#),
+        ] {
+            let p = format!(r#"{{"type":"{kind}","x":{x},"y":{y}{extra}}}"#);
+            let _ = core.CallDevToolsProtocolMethod(&m, &HSTRING::from(p), None::<&Done>);
+        }
+    })
+    .map_err(|e| e.to_string())
+}
+
 /// Повесить перехват запросов на окно.
 #[cfg(windows)]
 pub fn install(w: &tauri::WebviewWindow) {

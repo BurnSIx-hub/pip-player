@@ -31,7 +31,9 @@ public static class U {
 $results = [System.Collections.Generic.List[string]]::new()
 function Check($name, $ok, $detail = '') { $results.Add(("{0} {1} {2}" -f ($(if ($ok) { 'OK  ' } else { 'FAIL' }), $name, $detail))) }
 
-$pip = Get-Process pip-player | Select-Object -First 1
+# только сборка из проекта: установленную копию пользователя не трогать
+$pip = Get-Process pip-player | Where-Object { $_.Path -like "*\target\*" } | Select-Object -First 1
+if (-not $pip) { throw "не запущена сборка из target\ (tools\dev-run.ps1)" }
 $h = $pip.MainWindowHandle
 function Rect { $r = New-Object U+RECT; [void][U]::GetWindowRect($h, [ref]$r); $r }
 function ProcAt($x, $y) {
