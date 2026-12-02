@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod adblock;
 mod hotkeys;
 mod update;
 mod win;
@@ -34,11 +35,13 @@ struct Saved {
     h: u32,
     opacity: f64,
     crop: bool,
+    /// Резать рекламу (кроме YouTube и Twitch)
+    adblock: bool,
 }
 
 impl Default for Saved {
     fn default() -> Self {
-        Saved { url: String::new(), x: None, y: None, w: 0, h: 0, opacity: 1.0, crop: true }
+        Saved { url: String::new(), x: None, y: None, w: 0, h: 0, opacity: 1.0, crop: true, adblock: true }
     }
 }
 
@@ -130,6 +133,12 @@ fn main() {
                 })
                 .build()?;
 
+            adblock::set_on(saved.adblock);
+            adblock::install(&w);
+            if let Some(dir) = with(app.handle(), |s| s.path.parent().map(|p| p.join("filters"))) {
+                adblock::start(dir);
+            }
+
             if saved.w >= 160 && saved.h >= 90 {
                 let _ = w.set_size(PhysicalSize::new(saved.w, saved.h));
             }
@@ -201,6 +210,10 @@ fn pip(app: AppHandle, action: String, arg: Option<Value>) -> Result<Value, Stri
             let on = arg.get("on").and_then(Value::as_bool).unwrap_or(true);
             with(&app, |s| s.saved.crop = on);
             save(&app);
+        }
+        "adblock" => {
+            let on = arg.get("on").and_then(Value::as_bool).unwrap_or(true);
+            set_adblock(&app, on);
         }
         "updateInstall" => {
             update::install(app.clone());
@@ -303,6 +316,19 @@ fn set_opacity(app: &AppHandle, v: f64) {
     save(app);
 }
 
+fn set_adblock(app: &AppHandle, on: bool) {
+    with(app, |s| s.saved.adblock = on);
+    adblock::set_on(on);
+    save(app);
+    if let Some(item) = app.try_state::<AdblockItem>() {
+        let _ = item.0.set_checked(on);
+    }
+    // уже загруженная реклама уйдёт только с новой загрузкой страницы
+    if let Some(w) = main_window(app) {
+        let _ = w.eval("location.protocol.startsWith('http') && location.reload()");
+    }
+}
+
 fn set_click_through(app: &AppHandle, on: bool) {
     with(app, |s| s.click_through = on);
     apply(app);
@@ -334,6 +360,7 @@ fn state_json(app: &AppHandle) -> Value {
             "failedKeys": s.failed_keys,
             "update": s.update,
             "updateSeen": s.update_seen,
+            "adblock": adblock::stats(),
             "version": env!("CARGO_PKG_VERSION"),
             "keys": hotkeys::KEYS.iter().map(|k| k.2).collect::<Vec<_>>(),
         })
@@ -375,6 +402,7 @@ pub fn say(app: &AppHandle, text: &str) {
 }
 
 struct UpdateItem(MenuItem<tauri::Wry>);
+struct AdblockItem(CheckMenuItem<tauri::Wry>);
 
 fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(LABEL)
@@ -470,10 +498,12 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     let restore = MenuItem::with_id(app, "restore", "Вернуть управление\tCtrl+Alt+R", true, None::<&str>)?;
     let through = CheckMenuItem::with_id(app, "through", "Клики сквозь окно\tCtrl+Alt+T", true, false, None::<&str>)?;
     let home = MenuItem::with_id(app, "home", "Выбор сайта", true, None::<&str>)?;
+    let ads_on = with(app, |s| s.saved.adblock);
+    let ads = CheckMenuItem::with_id(app, "adblock", "Убирать рекламу (кроме YouTube и Twitch)", true, ads_on, None::<&str>)?;
     let upd = MenuItem::with_id(app, "update", "Проверить обновления", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&restore, &through, &home, &sep, &upd, &quit])?;
+    let menu = Menu::with_items(app, &[&restore, &through, &home, &ads, &sep, &upd, &quit])?;
     let mut b = TrayIconBuilder::with_id("tray")
         .tooltip("PiP Player")
         .menu(&menu)
@@ -492,6 +522,10 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
                 if let Some(w) = main_window(app) {
                     let _ = w.navigate(Url::parse(HOME).unwrap());
                 }
+            }
+            "adblock" => {
+                let on = !with(app, |s| s.saved.adblock);
+                set_adblock(app, on);
             }
             "update" => {
                 restore_control(app);
@@ -518,6 +552,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     b.build(app)?;
     app.manage(through);
     app.manage(UpdateItem(upd));
+    app.manage(AdblockItem(ads));
     Ok(())
 }
 
