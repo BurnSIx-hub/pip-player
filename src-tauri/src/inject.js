@@ -42,12 +42,17 @@
       }
       if (was.opacity !== st.opacity) toast('Непрозрачность ' + Math.round(st.opacity * 100) + '%');
       if (was.crop !== st.crop) toast(st.crop ? 'Только плеер' : 'Вся страница');
+      if (st.update && was.update !== st.update) { show(5000); toast('Вышла версия ' + st.update + ' — кнопка ⬆ на панели'); }
       tick();
       if (typeof window.onPipSync === 'function') window.onPipSync(st);
     },
     drag() { inv('drag').catch(() => {}); },
     toggle() { if (window.__pipToggle) window.__pipToggle(); },
     flash() { show(2500); toast('Управление возвращено'); },
+    say(text) {
+      if (root) { show(3000); toast(text); }
+      if (typeof window.onPipSay === 'function') window.onPipSay(text);
+    },
     target: () => target,
   });
 
@@ -238,6 +243,8 @@ html.pip-crop ::-webkit-scrollbar { display: none !important; }
            color: #e8e8ee; cursor: pointer; font-size: 14px; line-height: 26px; flex: none; }
   button:hover { background: rgba(255,255,255,.14); }
   button.act { background: #c9463d; color: #fff; }
+  button.upd { background: #2e7d4f; color: #fff; font-size: 12px; }
+  button.upd:hover { background: #379960; }
   .grip { flex: none; padding: 0 4px; color: #9aa; font-size: 15px; }
   .url { flex: 1 1 60px; min-width: 30px; height: 22px; border: 1px solid #3a3f4c; border-radius: 5px; background: #0d0f14;
          color: #cfd3dc; padding: 0 6px; font-size: 12px; outline: none; cursor: text; }
@@ -274,6 +281,7 @@ html.pip-crop ::-webkit-scrollbar { display: none !important; }
         h('label', { class: 'op', title: 'Непрозрачность окна (Ctrl+Alt+↑ / ↓)' }, '◐',
           h('input', { type: 'range', min: '10', max: '100', step: '5' }), h('span')),
         btn('through', 'Клики сквозь окно (Ctrl+Alt+T)', '⇵'),
+        btn('upd', 'Обновить программу', '⬆'),
         btn('min', 'Свернуть', '–'),
         btn('close', 'Закрыть', '✕')),
       h('div', { class: 'toast' }));
@@ -303,6 +311,7 @@ html.pip-crop ::-webkit-scrollbar { display: none !important; }
       else if (a === 'reload') location.reload();
       else if (a === 'crop') inv('crop', { on: !st.crop });
       else if (a === 'through') inv('clickThrough', { on: true });
+      else if (a === 'upd') inv('updateInstall');
       else if (a === 'min') inv('minimize');
       else if (a === 'close') inv('close');
     });
@@ -340,6 +349,11 @@ html.pip-crop ::-webkit-scrollbar { display: none !important; }
     const q = (s) => root.querySelector(s);
     q('[data-a="crop"]').classList.toggle('act', !!st.crop);
     q('[data-a="through"]').classList.toggle('act', !!st.clickThrough);
+    const upd = q('[data-a="upd"]');
+    upd.classList.add('upd');
+    upd.style.display = st.update ? '' : 'none';
+    upd.textContent = st.update ? '⬆ ' + st.update : '⬆';
+    upd.title = st.update ? 'Обновить до версии ' + st.update + ' (окно перезапустится)' : '';
     const pct = Math.round(st.opacity * 100);
     q('.op input').value = pct;
     q('.op span').textContent = pct + '%';

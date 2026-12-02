@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod hotkeys;
+mod update;
 mod win;
 
 use serde::{Deserialize, Serialize};
@@ -47,12 +48,15 @@ struct State {
     hidden: bool,
     failed_keys: Vec<String>,
     path: PathBuf,
+    /// Версия, до которой можно обновиться
+    update: Option<String>,
 }
 
 type Shared = Mutex<State>;
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![pip])
         .setup(|app| {
             let path = app
@@ -70,7 +74,9 @@ fn main() {
                 hidden: false,
                 failed_keys: vec![],
                 path,
+                update: None,
             }));
+            app.manage(update::Pending::default());
 
             // --url <адрес> открывает сайт сразу (для ярлыков)
             let args: Vec<String> = std::env::args().collect();
@@ -135,6 +141,9 @@ fn main() {
             app.state::<Shared>().lock().unwrap().failed_keys = failed;
 
             tray(app.handle())?;
+            if !args.iter().any(|a| a == "--no-update") {
+                update::start(app.handle().clone());
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -184,6 +193,14 @@ fn pip(app: AppHandle, action: String, arg: Option<Value>) -> Result<Value, Stri
             let on = arg.get("on").and_then(Value::as_bool).unwrap_or(true);
             with(&app, |s| s.saved.crop = on);
             save(&app);
+        }
+        "updateInstall" => {
+            update::install(app.clone());
+            return Ok(state_json(&app));
+        }
+        "updateCheck" => {
+            update::check_and_tell(app.clone());
+            return Ok(state_json(&app));
         }
         "minimize" => {
             w.minimize().map_err(|e| e.to_string())?;
@@ -303,6 +320,8 @@ fn state_json(app: &AppHandle) -> Value {
             "clickThrough": s.click_through,
             "crop": s.saved.crop,
             "failedKeys": s.failed_keys,
+            "update": s.update,
+            "version": env!("CARGO_PKG_VERSION"),
             "keys": hotkeys::KEYS.iter().map(|k| k.2).collect::<Vec<_>>(),
         })
     })
@@ -313,6 +332,31 @@ fn push(w: &WebviewWindow) {
     let st = state_json(w.app_handle());
     let _ = w.eval(format!("window.__pip && window.__pip.sync({st})"));
 }
+
+/// Нашлась (или пропала) новая версия — показать на панели и в трее.
+pub fn set_update(app: &AppHandle, ver: Option<String>) {
+    with(app, |s| s.update = ver.clone());
+    if let Some(item) = app.try_state::<UpdateItem>() {
+        let text = match &ver {
+            Some(v) => format!("Обновить до версии {v}"),
+            None => "Проверить обновления".to_string(),
+        };
+        let _ = item.0.set_text(text);
+    }
+    if let Some(w) = main_window(app) {
+        push(&w);
+    }
+}
+
+/// Короткое сообщение поверх окна.
+pub fn say(app: &AppHandle, text: &str) {
+    if let Some(w) = main_window(app) {
+        let t = serde_json::to_string(text).unwrap_or_default();
+        let _ = w.eval(format!("window.__pip && window.__pip.say({t})"));
+    }
+}
+
+struct UpdateItem(MenuItem<tauri::Wry>);
 
 fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(LABEL)
@@ -408,9 +452,10 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     let restore = MenuItem::with_id(app, "restore", "Вернуть управление\tCtrl+Alt+R", true, None::<&str>)?;
     let through = CheckMenuItem::with_id(app, "through", "Клики сквозь окно\tCtrl+Alt+T", true, false, None::<&str>)?;
     let home = MenuItem::with_id(app, "home", "Выбор сайта", true, None::<&str>)?;
+    let upd = MenuItem::with_id(app, "update", "Проверить обновления", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&restore, &through, &home, &sep, &quit])?;
+    let menu = Menu::with_items(app, &[&restore, &through, &home, &sep, &upd, &quit])?;
     let mut b = TrayIconBuilder::with_id("tray")
         .tooltip("PiP Player")
         .menu(&menu)
@@ -430,6 +475,14 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
                     let _ = w.navigate(Url::parse(HOME).unwrap());
                 }
             }
+            "update" => {
+                restore_control(app);
+                if with(app, |s| s.update.is_some()) {
+                    update::install(app.clone());
+                } else {
+                    update::check_and_tell(app.clone());
+                }
+            }
             "quit" => {
                 save(app);
                 app.exit(0);
@@ -446,6 +499,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     }
     b.build(app)?;
     app.manage(through);
+    app.manage(UpdateItem(upd));
     Ok(())
 }
 

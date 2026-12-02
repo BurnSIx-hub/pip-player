@@ -26,6 +26,14 @@
   td:first-child { white-space: nowrap; color: #ffd28a; font-family: Consolas, monospace; width: 1%; padding-right: 12px; }
   .warn { color: #ff8a80; margin-top: 8px; }
   .note { color: #8a90a0; margin-top: 8px; }
+  #upd { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 7px 10px; border-radius: 7px; background: #1f3a2a; }
+  #upd[hidden] { display: none; }
+  #upd span { flex: 1; }
+  #upd button, .ver button { all: unset; padding: 0 10px; height: 26px; line-height: 26px; border-radius: 6px; background: #2e7d4f; color: #fff; cursor: pointer; }
+  .ver { display: flex; align-items: center; gap: 10px; color: #8a90a0; margin-top: 10px; }
+  .ver button { background: #20242f; color: #cfd3dc; }
+  #say { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 7px 12px; border-radius: 7px; background: rgba(0,0,0,.85); color: #fff; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; }
+  #say.on { opacity: 1; }
 </style>
 </head>
 <body>
@@ -35,6 +43,7 @@
   <button id="close" title="Закрыть">✕</button>
 </header>
 <main>
+  <div id="upd" hidden><span></span><button id="updBtn">Обновить</button></div>
   <form id="go">
     <input id="url" placeholder="Адрес страницы с видео или поиск на YouTube" spellcheck="false" autofocus>
     <button>Открыть</button>
@@ -59,7 +68,9 @@
   </table>
   <div class="note">Панель окна выезжает, если подвести мышь к верхнему краю. Значок в трее: щелчок — вернуть управление, правый щелчок — меню.</div>
   <div class="warn" id="failed" hidden></div>
+  <div class="ver"><span id="ver"></span><button id="check">Проверить обновления</button></div>
 </main>
+<div id="say"></div>
 <script>
   const inv = (a, arg) => window.__pip ? window.__pip.inv(a, arg) : Promise.reject('нет IPC');
   document.getElementById('go').addEventListener('submit', (e) => {
@@ -73,7 +84,21 @@
   document.getElementById('hdr').addEventListener('mousedown', (e) => {
     if (e.button === 0 && !e.target.closest('button')) { e.preventDefault(); inv('drag'); }
   });
+  document.getElementById('updBtn').onclick = () => inv('updateInstall');
+  document.getElementById('check').onclick = () => inv('updateCheck');
+  let sayT = 0;
+  window.onPipSay = (text) => {
+    const el = document.getElementById('say');
+    el.textContent = text;
+    el.classList.add('on');
+    clearTimeout(sayT);
+    sayT = setTimeout(() => el.classList.remove('on'), 3500);
+  };
   window.onPipSync = (s) => {
+    document.getElementById('ver').textContent = 'Версия ' + (s.version || '');
+    const u = document.getElementById('upd');
+    u.hidden = !s.update;
+    if (s.update) u.querySelector('span').textContent = 'Вышла версия ' + s.update + '. Окно перезапустится само.';
     const f = document.getElementById('failed');
     if (s.failedKeys && s.failedKeys.length) {
       f.hidden = false;
