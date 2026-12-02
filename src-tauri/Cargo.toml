@@ -1,6 +1,6 @@
 [package]
 name = "pip-player"
-version = "0.1.2"
+version = "0.1.3"
 description = "PiP Player: плавающий плеер поверх окон"
 edition = "2021"
 publish = false
