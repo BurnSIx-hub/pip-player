@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>PiP Player</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #12141a; color: #e8e8ee; font: 13px/1.35 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+  body { display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 10px; background: #1b1e27; cursor: grab; user-select: none; flex: none; }
+  header b { flex: 1; font-weight: 600; letter-spacing: .3px; }
+  header button { all: unset; width: 28px; height: 26px; text-align: center; border-radius: 5px; cursor: pointer; font-size: 14px; }
+  header button:hover { background: rgba(255,255,255,.14); }
+  main { flex: 1; overflow: auto; padding: 10px 12px 12px; }
+  form { display: flex; gap: 6px; margin-bottom: 10px; }
+  input { flex: 1; min-width: 0; height: 30px; border: 1px solid #3a3f4c; border-radius: 6px; background: #0d0f14; color: #e8e8ee; padding: 0 9px; font-size: 13px; outline: none; }
+  input:focus { border-color: #6c8cff; }
+  form button { all: unset; padding: 0 12px; height: 30px; line-height: 30px; border-radius: 6px; background: #c9463d; color: #fff; cursor: pointer; }
+  .sites { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; margin-bottom: 12px; }
+  .sites button { all: unset; height: 38px; border-radius: 7px; background: #20242f; text-align: center; cursor: pointer; font-weight: 600; }
+  .sites button:hover { background: #2b3040; }
+  .sites button i { font-style: normal; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: #8a90a0; margin: 0 0 6px; font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; }
+  td { padding: 3px 6px 3px 0; vertical-align: top; }
+  td:first-child { white-space: nowrap; color: #ffd28a; font-family: Consolas, monospace; width: 1%; padding-right: 12px; }
+  .warn { color: #ff8a80; margin-top: 8px; }
+  .note { color: #8a90a0; margin-top: 8px; }
+</style>
+</head>
+<body>
+<header id="hdr">
+  <b>PiP Player</b>
+  <button id="min" title="Свернуть">–</button>
+  <button id="close" title="Закрыть">✕</button>
+</header>
+<main>
+  <form id="go">
+    <input id="url" placeholder="Адрес страницы с видео или поиск на YouTube" spellcheck="false" autofocus>
+    <button>Открыть</button>
+  </form>
+  <div class="sites">
+    <button data-u="https://www.youtube.com/"><i style="background:#ff3d3d"></i>YouTube</button>
+    <button data-u="https://www.twitch.tv/"><i style="background:#9b5cff"></i>Twitch</button>
+    <button data-u="https://animego.org/"><i style="background:#ff9f2e"></i>AnimeGO</button>
+    <button data-u="https://jut.su/"><i style="background:#5fbf4a"></i>Jut.su</button>
+    <button data-u="https://aniliberty.top/"><i style="background:#e0455f"></i>AniLibria</button>
+    <button data-u="https://yummy-anime.ru/"><i style="background:#ffcd3c"></i>YummyAnime</button>
+  </div>
+  <h2>Горячие клавиши (работают всегда)</h2>
+  <table>
+    <tr><td>Ctrl+Alt+T</td><td>клики сквозь окно — вкл / выкл</td></tr>
+    <tr><td>Ctrl+Alt+R</td><td>вернуть управление: клики ловятся, прозрачность 100 %, окно на экране и спереди</td></tr>
+    <tr><td>Ctrl+Alt+↑ / ↓</td><td>непрозрачность ± 10 %</td></tr>
+    <tr><td>Ctrl+Alt+P</td><td>пауза / продолжить</td></tr>
+    <tr><td>Ctrl+Alt+C</td><td>только плеер / вся страница</td></tr>
+    <tr><td>Ctrl+Alt+H</td><td>спрятать / показать окно</td></tr>
+    <tr><td>Alt + мышь</td><td>тащить окно за любое место; края окна — менять размер</td></tr>
+  </table>
+  <div class="note">Панель окна выезжает, если подвести мышь к верхнему краю. Значок в трее: щелчок — вернуть управление, правый щелчок — меню.</div>
+  <div class="warn" id="failed" hidden></div>
+</main>
+<script>
+  const inv = (a, arg) => window.__pip ? window.__pip.inv(a, arg) : Promise.reject('нет IPC');
+  document.getElementById('go').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const v = document.getElementById('url').value.trim();
+    if (v) inv('go', { url: v });
+  });
+  for (const b of document.querySelectorAll('.sites button')) b.onclick = () => inv('go', { url: b.dataset.u });
+  document.getElementById('min').onclick = () => inv('minimize');
+  document.getElementById('close').onclick = () => inv('close');
+  document.getElementById('hdr').addEventListener('mousedown', (e) => {
+    if (e.button === 0 && !e.target.closest('button')) { e.preventDefault(); inv('drag'); }
+  });
+  window.onPipSync = (s) => {
+    const f = document.getElementById('failed');
+    if (s.failedKeys && s.failedKeys.length) {
+      f.hidden = false;
+      f.textContent = 'Заняты другой программой и не работают: ' + s.failedKeys.join(', ');
+    } else f.hidden = true;
+  };
+  inv('state').then((s) => window.__pip.sync(s)).catch(() => {});
+</script>
+</body>
+</html>
