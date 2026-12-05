@@ -113,7 +113,10 @@ fn main() {
 
             // Для проверок: --mute глушит звук, --cdp <порт> открывает отладку WebView2
             let mut browser_args = String::from(
-                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+                // AudioServiceOutOfProcess: звук играет прямой потомок окна, а не «внук» —
+                // иначе Discord при показе окна звук не берёт (как было у Lazy Music).
+                // Второй --disable-features Chromium не читает — всё в одном.
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,AudioServiceOutOfProcess \
                  --autoplay-policy=no-user-gesture-required",
             );
             if args.iter().any(|a| a == "--mute") {
