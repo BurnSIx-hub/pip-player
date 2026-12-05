@@ -63,6 +63,10 @@ if ($Build) { return }
 
 $nf = Join-Path $env:TEMP "pip-notes-$ver.md"
 [IO.File]::WriteAllText($nf, $notes, (New-Object Text.UTF8Encoding $false))
-gh release create "v$ver" "dist\$exe" dist\latest.json --repo $repo --target main --title "PiP Player $ver" --notes-file $nf
+# Метка ставится на main GitHub'а — сначала отправить туда коммит выпуска
+# (0.1.4 вышла с меткой на коммите 0.1.3, метку пришлось переносить)
+git push origin main
+if ($LASTEXITCODE -ne 0) { throw 'git push не прошёл' }
+gh release create "v$ver" "dist\$exe" dist\latest.json --repo $repo --target (git rev-parse HEAD) --title "PiP Player $ver" --notes-file $nf
 if ($LASTEXITCODE -ne 0) { throw 'gh release create не прошёл' }
 "выложено: https://github.com/$repo/releases/tag/v$ver"
